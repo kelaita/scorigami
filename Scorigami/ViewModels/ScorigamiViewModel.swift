@@ -31,6 +31,7 @@ class ScorigamiViewModel: ObservableObject {
   @Published var selectedFrequencyEndCount: Int = 1
   @Published var selectedRecencyStartYear: Int = 1920
   @Published var isAutoMapEnabled = true
+  @Published var isLogarithmicFrequency = true
   @Published var autoMapRange: ClosedRange<Int>?
   
   @Published var zoomView: Bool = false
@@ -293,11 +294,28 @@ class ScorigamiViewModel: ObservableObject {
     if colorMapType == .redSpecturm {
       return (Color.red, val)
     }
-    if val == 0.0 {
-      return (Color(red: 0, green: 0, blue: 1), 1.0)
+    return (fullSpectrumColor(at: val), 1.0)
+  }
+
+  func frequencyColor(count: Int, range: ClosedRange<Int>) -> Color {
+    let position = frequencyColorPosition(count: count, range: range)
+    if colorMapType == .redSpecturm {
+      return redSpectrumColor(at: position)
     }
-    let (r, g, b) = colorMap[min(Int(val * 100), 99)]
-    return (Color(red: r, green: g, blue: b), 1.0)
+    return fullSpectrumColor(at: position)
+  }
+
+  func redSpectrumColor(at position: Double) -> Color {
+    let gray = 0.38 * (1 - position)
+    return Color(red: gray + position, green: gray, blue: gray)
+  }
+
+  private func fullSpectrumColor(at position: Double) -> Color {
+    if position == 0 {
+      return Color(red: 0, green: 0, blue: 1)
+    }
+    let (r, g, b) = colorMap[min(Int(position * 100), 99)]
+    return Color(red: r, green: g, blue: b)
   }
   
   public func getTextColor(cell: Cell) -> Color {
@@ -320,9 +338,25 @@ class ScorigamiViewModel: ObservableObject {
     guard let range = colorRange else { return 0.5 }
     let value = autoMapValue(for: cell) ?? model.earliestGameYear
     if !isAutoMapEnabled && !range.contains(value) { return nil }
+    if gradientType == .frequency {
+      return frequencyColorPosition(count: value, range: range)
+    }
     if range.lowerBound == range.upperBound { return 0.5 }
-    let fraction = Double(value - range.lowerBound) / Double(range.upperBound - range.lowerBound)
-    return min(1, max(0, fraction))
+    let lower = Double(range.lowerBound)
+    let upper = Double(range.upperBound)
+    let clamped = Double(min(range.upperBound, max(range.lowerBound, value)))
+    return (clamped - lower) / (upper - lower)
+  }
+
+  private func frequencyColorPosition(count: Int, range: ClosedRange<Int>) -> Double {
+    if range.lowerBound == range.upperBound { return 0.5 }
+    let lower = Double(range.lowerBound)
+    let upper = Double(range.upperBound)
+    let clamped = Double(min(range.upperBound, max(range.lowerBound, count)))
+    if isLogarithmicFrequency {
+      return log(clamped / lower) / log(upper / lower)
+    }
+    return (clamped - lower) / (upper - lower)
   }
   
   public func changeColorMapType() {

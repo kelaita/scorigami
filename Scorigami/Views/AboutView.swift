@@ -8,6 +8,11 @@
 import SwiftUI
 
 struct AboutView: View {
+  private var copyrightText: String {
+    let year = Calendar(identifier: .gregorian).component(.year, from: Date())
+    return "\u{00A9} 2022-\(year)"
+  }
+
   private var versionText: String {
     let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
     let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "?"
@@ -17,29 +22,39 @@ struct AboutView: View {
   var body: some View {
     ZStack {
       Color.black.ignoresSafeArea()
-      HStack {
-        Spacer().frame(width: 10)
-        VStack {
-          Text("Welcome to\n").frame(alignment: .leading)
-            .font(.system(size:24))
-            .frame(height: 20)
-          Image("scorigami_title")
-            .resizable()
-            .frame(width: 300, height: 50)
-          Spacer(minLength: 0).frame(height: 20)
-          Text("Scorigami, a term originally coined by sportswriter Jon Bois, refers to the final score of an NFL game that has never occurred.\n").frame(maxWidth: .infinity, alignment: .leading)
-          Text("This app lets you browse every score combination and see which are Scorigamis (hint: tap the black cells). For those final scores that have occurred, you can see how many games ended in that score and when it last happened.\n").frame(maxWidth: .infinity, alignment: .leading)
-          Text("You can also see detailed information of every game score by tapping on each score's \"View games\" button.\n").frame(maxWidth: .infinity, alignment: .leading)
-          Text("Thank you to pro-football-reference.com who provided all the historical data.\n\n\n\n").frame(maxWidth: .infinity, alignment: .leading)
-          Spacer(minLength: 16)
+      VStack(spacing: 16) {
+        ScrollView {
+          VStack {
+            Text("Welcome to\n").frame(alignment: .leading)
+              .font(.system(size:24))
+              .frame(height: 20)
+            Image("scorigami_title")
+              .resizable()
+              .frame(width: 300, height: 50)
+            Spacer(minLength: 0).frame(height: 20)
+            Text("Scorigami, a term originally coined by sportswriter Jon Bois, refers to the final score of an NFL game that has never occurred.\n").frame(maxWidth: .infinity, alignment: .leading)
+            Text("This app lets you browse every score combination and see which are Scorigamis (hint: tap the black cells). For those final scores that have occurred, you can see how many games ended in that score and when it last happened.\n").frame(maxWidth: .infinity, alignment: .leading)
+            Text("You can also see detailed information of every game score by tapping on each score's \"View games\" button.\n").frame(maxWidth: .infinity, alignment: .leading)
+            Text("Thank you to pro-football-reference.com who provided all the historical data.").frame(maxWidth: .infinity, alignment: .leading)
+          }
+          .foregroundColor(.white)
+        }
+        VStack(spacing: 4) {
+          Link(destination: URL(string: "https://pomace.net/")!) {
+            Text("Pomace Development Group, LLC")
+              .underline()
+              .foregroundColor(Color(red: 0.39, green: 0.71, blue: 0.96))
+          }
+          Text(copyrightText)
           Text(versionText)
-            .font(.system(size: 12))
-            .foregroundColor(.gray)
-            .frame(maxWidth: .infinity, alignment: .center)
-        }.navigationBarTitle("About Scorigami")
-        Spacer().frame(width: 10)
+        }
+        .font(.footnote)
+        .foregroundColor(.gray)
+        .multilineTextAlignment(.center)
+        .padding(.bottom, 4)
       }
-      .foregroundColor(.white)
+      .padding(.horizontal, 10)
+      .navigationTitle("About Scorigami")
     }
   }
 }

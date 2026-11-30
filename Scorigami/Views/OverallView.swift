@@ -717,24 +717,7 @@ struct OverviewBoard: View {
     let baseUIColor = UIColor(baseColor)
 
     if viewModel.colorMapType == .redSpecturm && baseColor == .red {
-      let start = UIColor(white: 0.38, alpha: 1.0)
-      let end = UIColor.red
-      var sr: CGFloat = 0
-      var sg: CGFloat = 0
-      var sb: CGFloat = 0
-      var sa: CGFloat = 0
-      var er: CGFloat = 0
-      var eg: CGFloat = 0
-      var eb: CGFloat = 0
-      var ea: CGFloat = 0
-      start.getRed(&sr, green: &sg, blue: &sb, alpha: &sa)
-      end.getRed(&er, green: &eg, blue: &eb, alpha: &ea)
-
-      let t = sat
-      let r = sr + (er - sr) * t
-      let g = sg + (eg - sg) * t
-      let b = sb + (eb - sb) * t
-      return Color(red: Double(r), green: Double(g), blue: Double(b))
+      return viewModel.redSpectrumColor(at: Double(sat))
     }
 
     let uiColor = baseUIColor

@@ -140,28 +140,9 @@ struct UIOptions: View {
       Spacer().frame(height: 7)
       VStack(spacing: 2) {
         GradientLegend()
-        HStack(alignment: .top, spacing: 8) {
-          LegendCaption()
-          Button {
-            triggerLightHaptic()
-            viewModel.isAutoMapEnabled.toggle()
-          } label: {
-            HStack(spacing: 8) {
-              Text("Auto Map")
-                .font(bottomControlFont)
-              Image(systemName: viewModel.isAutoMapEnabled ? "checkmark.square" : "square")
-                .font(.system(size: bottomControlIconSize, weight: bottomControlFontWeight))
-                .frame(width: rightIconBox, height: bottomControlIconSize, alignment: .trailing)
-            }
-            .foregroundColor(.white)
-            .fixedSize(horizontal: true, vertical: false)
-            .contentShape(Rectangle())
-          }
-          .buttonStyle(.plain)
-          .accessibilityValue(viewModel.isAutoMapEnabled ? "On" : "Off")
-        }
-        .padding(.leading, legendLeadingPadding + legendMinLabelWidth + legendItemSpacing)
-        .padding(.trailing, rightControlTrailing)
+        LegendCaption()
+          .padding(.leading, legendLeadingPadding + legendMinLabelWidth + legendItemSpacing)
+          .padding(.trailing, rightControlTrailing)
       }
       Spacer().frame(height: 7)
         .environmentObject(viewModel)
@@ -204,29 +185,101 @@ struct GradientLegend: View {
           .frame(width: maxLabelWidth)
           .lineLimit(1)
         Spacer(minLength: 0)
-        Button(action: {
-          triggerLightHaptic()
-          viewModel.changeColorMapType()
-        }) {
-          HStack {
-            Text("Full Color")
-              .font(bottomControlFont)
-              .foregroundColor(.white)
-            Image(systemName: viewModel.colorMapType == .fullSpectrum ?
-                  "checkmark.square": "square")
-              .font(.system(size: bottomControlIconSize, weight: bottomControlFontWeight))
-              .foregroundColor(.white)
-              .frame(width: rightIconBox, alignment: .trailing)
-          }
-          .frame(maxWidth: .infinity, alignment: .trailing)
-        }
-        .frame(width: rightControlWidth, alignment: .trailing)
-        .buttonStyle(.plain)
+        MapOptionsMenu()
+          .frame(width: rightControlWidth, alignment: .trailing)
       }
       .padding(.leading, legendLeadingPadding)
       .padding(.trailing, rightControlTrailing)
     }
     .frame(height: 30)
+  }
+}
+
+private struct MapOptionsMenu: View {
+  @EnvironmentObject private var viewModel: ScorigamiViewModel
+  @State private var showingOptions = false
+
+  var body: some View {
+    Button {
+      showingOptions = true
+    } label: {
+      HStack(spacing: 8) {
+        Text("Options")
+          .font(bottomControlFont)
+        Image(systemName: "slider.horizontal.3")
+          .font(.system(size: bottomControlIconSize, weight: bottomControlFontWeight))
+          .frame(width: rightIconBox, alignment: .trailing)
+          .accessibilityHidden(true)
+      }
+      .foregroundColor(.white)
+      .frame(maxWidth: .infinity, minHeight: 30, alignment: .trailing)
+      .contentShape(Rectangle())
+    }
+    .buttonStyle(.plain)
+    .popover(isPresented: $showingOptions, arrowEdge: .bottom) {
+      if #available(iOS 16.4, *) {
+        optionsPanel
+          .presentationCompactAdaptation(.popover)
+          .presentationBackground(Color(white: 0.12))
+      } else {
+        optionsPanel
+          .presentationDetents([.medium])
+      }
+    }
+  }
+
+  private var optionsPanel: some View {
+    VStack(alignment: .leading, spacing: 12) {
+      Toggle("Full Color", isOn: Binding(
+        get: { viewModel.colorMapType == .fullSpectrum },
+        set: { isFullColor in
+          triggerLightHaptic()
+          viewModel.colorMapType = isFullColor ? .fullSpectrum : .redSpecturm
+        }
+      ))
+      Toggle("Auto Map", isOn: Binding(
+        get: { viewModel.isAutoMapEnabled },
+        set: { enabled in
+          triggerLightHaptic()
+          viewModel.isAutoMapEnabled = enabled
+        }
+      ))
+      Divider()
+      VStack(alignment: .leading, spacing: 0) {
+        Text("Frequency Scale")
+          .font(.subheadline.weight(.semibold))
+          .foregroundStyle(.secondary)
+          .accessibilityAddTraits(.isHeader)
+        scaleChoice("Linear", logarithmic: false)
+        scaleChoice("Logarithmic", logarithmic: true)
+      }
+    }
+    .toggleStyle(.switch)
+    .frame(width: 246)
+    .padding(16)
+    .background(Color(white: 0.12))
+    .environment(\.colorScheme, .dark)
+  }
+
+  private func scaleChoice(_ title: String, logarithmic: Bool) -> some View {
+    let isSelected = viewModel.isLogarithmicFrequency == logarithmic
+    return Button {
+      guard !isSelected else { return }
+      triggerLightHaptic()
+      viewModel.isLogarithmicFrequency = logarithmic
+    } label: {
+      HStack(spacing: 12) {
+        Image(systemName: isSelected ? "largecircle.fill.circle" : "circle")
+          .foregroundStyle(isSelected ? Color.accentColor : Color.secondary)
+          .frame(width: 24)
+          .accessibilityHidden(true)
+        Text(title)
+      }
+      .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+      .contentShape(Rectangle())
+    }
+    .buttonStyle(.plain)
+    .accessibilityAddTraits(isSelected ? .isSelected : [])
   }
 }
 
@@ -260,12 +313,10 @@ extension GradientLegend {
     ZStack(alignment: .topLeading) {
       if viewModel.isAutoMapEnabled {
         autoMappedLegend(barWidth: barWidth)
+      } else if viewModel.gradientType == .frequency {
+        frequencyFilteredLegend(totalWidth: barWidth)
       } else if viewModel.colorMapType == .redSpecturm {
-        if viewModel.gradientType == .frequency {
-          frequencyFilteredLegend(totalWidth: barWidth,
-                                  colorSlices: colorSlices,
-                                  useRedSpectrum: true)
-        } else if viewModel.gradientType == .recency && viewModel.isRecencyFilterActive() {
+        if viewModel.isRecencyFilterActive() {
           recencyFilteredLegend(totalWidth: barWidth,
                                 colorSlices: colorSlices,
                                 useRedSpectrum: true)
@@ -281,11 +332,7 @@ extension GradientLegend {
           .border(.white)
         }
       } else {
-        if viewModel.gradientType == .frequency {
-          frequencyFilteredLegend(totalWidth: barWidth,
-                                  colorSlices: colorSlices,
-                                  useRedSpectrum: false)
-        } else if viewModel.gradientType == .recency && viewModel.isRecencyFilterActive() {
+        if viewModel.isRecencyFilterActive() {
           recencyFilteredLegend(totalWidth: barWidth,
                                 colorSlices: colorSlices,
                                 useRedSpectrum: false)
@@ -323,7 +370,11 @@ extension GradientLegend {
       let lower = min(1, max(0, CGFloat(range.lowerBound - domainStart) / buckets))
       let upper = min(1, max(lower, CGFloat(range.upperBound - domainStart + 1) / buckets))
       let colors: [Color] = fullColor ? [.blue, .cyan, .green, .yellow, .red] : [gray, .red]
-      if range.lowerBound == range.upperBound {
+      if viewModel.gradientType == .frequency {
+        frequencyLegendFill(range: range)
+          .frame(width: (upper - lower) * barWidth, height: 20)
+          .offset(x: lower * barWidth)
+      } else if range.lowerBound == range.upperBound {
         (fullColor ? Color.green : Color(red: 0.69, green: 0.19, blue: 0.19))
           .frame(width: (upper - lower) * barWidth, height: 20)
           .offset(x: lower * barWidth)
@@ -332,18 +383,22 @@ extension GradientLegend {
           .frame(width: (upper - lower) * barWidth, height: 20)
           .offset(x: lower * barWidth)
       }
-      frequencyMarker(at: lower * barWidth, totalWidth: barWidth, showsHandle: false)
-      frequencyMarker(at: upper * barWidth, totalWidth: barWidth, showsHandle: false)
+      let isFrequency = viewModel.gradientType == .frequency
+      frequencyMarker(at: lower * barWidth, totalWidth: barWidth, showsHandle: false,
+                      lineSide: isFrequency ? .leading : nil)
+      frequencyMarker(at: upper * barWidth, totalWidth: barWidth, showsHandle: false,
+                      lineSide: isFrequency ? .trailing : nil)
     }
-    Rectangle()
-      .strokeBorder(.white)
-      .frame(width: barWidth, height: 20)
+    if viewModel.gradientType == .frequency {
+      frequencyLegendBorder(width: barWidth)
+    } else {
+      Rectangle()
+        .strokeBorder(.white)
+        .frame(width: barWidth, height: 20)
+    }
   }
 
-  @ViewBuilder
-  fileprivate func frequencyFilteredLegend(totalWidth: CGFloat,
-                                           colorSlices: Int,
-                                           useRedSpectrum: Bool) -> some View {
+  private func frequencyFilteredLegend(totalWidth: CGFloat) -> some View {
     let totalBuckets = max(1, viewModel.model.highestCounter)
     let lowerFraction = CGFloat(viewModel.selectedFrequencyStartCount - 1) / CGFloat(totalBuckets)
     let upperFraction = CGFloat(viewModel.selectedFrequencyEndCount) / CGFloat(totalBuckets)
@@ -353,28 +408,36 @@ extension GradientLegend {
     let activeWidth = totalWidth * (clampedUpper - clampedLower)
     let upperWidth = max(0.0, totalWidth - lowerWidth - activeWidth)
 
-    HStack(spacing: 0) {
+    return HStack(spacing: 0) {
       ScorigamiViewModel.filteredOutRangeColor
         .frame(width: lowerWidth, height: 20)
-      if useRedSpectrum {
-        HStack(spacing: 0) {
-          ForEach(1...colorSlices, id: \.self) { box in
-            Color.red
-              .frame(width: activeWidth / CGFloat(colorSlices), height: 20)
-              .padding(0)
-              .saturation(Double(box) * 2.5 / 100.0)
-          }
-        }
-      } else {
-        let grad = Gradient(colors: [.blue, .cyan, .green, .yellow, .red])
-        LinearGradient(gradient: grad, startPoint: .leading, endPoint: .trailing)
-          .frame(width: activeWidth, height: 20)
-      }
+      frequencyLegendFill(range: viewModel.selectedFrequencyStartCount...max(
+        viewModel.selectedFrequencyStartCount, viewModel.selectedFrequencyEndCount
+      ))
+      .frame(width: activeWidth, height: 20)
       ScorigamiViewModel.filteredOutRangeColor
         .frame(width: upperWidth, height: 20)
     }
     .frame(width: totalWidth, height: 20, alignment: .leading)
-    .border(.white)
+    .overlay { frequencyLegendBorder(width: totalWidth) }
+  }
+
+  private func frequencyLegendBorder(width: CGFloat) -> some View {
+    Rectangle()
+      .strokeBorder(.white)
+      .frame(width: width + 2, height: 20)
+      .frame(width: width)
+  }
+
+  private func frequencyLegendFill(range: ClosedRange<Int>) -> some View {
+    Canvas { context, size in
+      let bucketWidth = size.width / CGFloat(range.count)
+      for (index, count) in range.enumerated() {
+        let rect = CGRect(x: CGFloat(index) * bucketWidth, y: 0, width: bucketWidth, height: size.height)
+        context.fill(Path(rect), with: .color(viewModel.frequencyColor(count: count, range: range)),
+                     style: FillStyle(antialiased: false))
+      }
+    }
   }
 
   @ViewBuilder
@@ -471,8 +534,8 @@ extension GradientLegend {
         .frame(width: totalWidth, height: 30)
         .contentShape(Rectangle())
 
-      frequencyMarker(at: lowerX, totalWidth: totalWidth)
-      frequencyMarker(at: upperX, totalWidth: totalWidth)
+      frequencyMarker(at: lowerX, totalWidth: totalWidth, lineSide: .leading)
+      frequencyMarker(at: upperX, totalWidth: totalWidth, lineSide: .trailing)
     }
     .gesture(
       DragGesture(minimumDistance: 0)
@@ -508,7 +571,8 @@ extension GradientLegend {
     )
   }
 
-  private func frequencyMarker(at x: CGFloat, totalWidth: CGFloat, showsHandle: Bool = true) -> some View {
+  private func frequencyMarker(at x: CGFloat, totalWidth: CGFloat, showsHandle: Bool = true,
+                               lineSide: HorizontalAlignment? = nil) -> some View {
     let lineWidth: CGFloat = 2
     let knobSize: CGFloat = 8
     let lineOffsetX = min(max(x - (lineWidth / 2.0), 0), max(totalWidth - lineWidth, 0))
@@ -516,11 +580,13 @@ extension GradientLegend {
     let knobOffsetX = min(max(knobCenterX - (knobSize / 2.0), 0), max(totalWidth - knobSize, 0))
 
     return ZStack(alignment: .topLeading) {
-      Rectangle()
-        .fill(.white)
-        .frame(width: lineWidth, height: 20)
-        .offset(x: lineOffsetX,
-                y: 0)
+      if lineSide == nil || (x > 0 && x < totalWidth) {
+        let markerX = lineSide == .leading ? x - lineWidth : (lineSide == .trailing ? x : lineOffsetX)
+        Rectangle()
+          .fill(.white)
+          .frame(width: lineWidth, height: 20)
+          .offset(x: markerX)
+      }
 
       if showsHandle {
         Circle()
