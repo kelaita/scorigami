@@ -36,6 +36,9 @@ struct AboutView: View {
             Text("This app lets you browse every score combination and see which are Scorigamis (hint: tap the black cells). For those final scores that have occurred, you can see how many games ended in that score and when it last happened.\n").frame(maxWidth: .infinity, alignment: .leading)
             Text("You can also see detailed information of every game score by tapping on each score's \"View games\" button.\n").frame(maxWidth: .infinity, alignment: .leading)
             Text("Thank you to pro-football-reference.com who provided all the historical data.").frame(maxWidth: .infinity, alignment: .leading)
+            Text("Live NFL scores provided by BALLDONTLIE.")
+              .frame(maxWidth: .infinity, alignment: .leading)
+              .padding(.top, 8)
           }
           .foregroundColor(.white)
         }

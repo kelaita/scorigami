@@ -57,6 +57,13 @@ class ScorigamiViewModel: ObservableObject {
   }
   
   private var board: [[Cell]] = []
+
+  func isUnseenLiveScore(_ score: LiveScore) -> Bool {
+    guard !board.isEmpty else { return false }
+    guard model.highestLosingScore >= score.low,
+          board.indices.contains(score.low), board[score.low].indices.contains(score.high) else { return true }
+    return board[score.low][score.high].occurrences == 0
+  }
   
   init() {
     model = ScorigamiViewModel.createScorigami()
@@ -410,14 +417,6 @@ class ScorigamiViewModel: ObservableObject {
     }
   }
   
-  public func setGradientType(type: Int) {
-    if type == 0 {
-      gradientType = .frequency
-    } else {
-      gradientType = .recency
-    }
-  }
-
   private func applyRefreshedModel(_ refreshed: Scorigami) {
     objectWillChange.send()
     let previousHighestCounter = model.highestCounter

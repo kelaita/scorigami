@@ -10,6 +10,10 @@ the Scorigami SwiftUI app already parses.
 First run:   ./scorigami-update.py --seed      (records what's already counted)
 Every run:   ./scorigami-update.py             (applies new finals)
 Safe check:  ./scorigami-update.py --dry-run
+Live feed:   ./scorigami-update.py --live-output /var/www/html/pomace/scorigami-live.json
+             Reads BALLDONTLIE_API_KEY or ~/scorigami/balldontlie.key.
+             Run once a minute to publish the app's separate live snapshot.
+Live check:  ./scorigami-update.py --live-output /tmp/scorigami-live.json --dry-run
 
 Python 3.9+, standard library only.
 """
@@ -20,9 +24,14 @@ import json
 import os
 import re
 import shutil
+import sqlite3
 import sys
 import tempfile
+import urllib.error
+import urllib.parse
 import urllib.request
+from contextlib import closing
+from typing import NamedTuple
 from zoneinfo import ZoneInfo
 
 SCORES_HTML = "/var/www/html/pomace/scores.html"
@@ -30,11 +39,23 @@ STATE_DIR = os.path.expanduser("~/scorigami")
 STATE_FILE = os.path.join(STATE_DIR, "applied.json")
 BACKUP_DIR = os.path.join(STATE_DIR, "backups")
 KEEP_BACKUPS = 10
+PUSH_TOPIC = "scorigami-watch-v1"
+PUSH_STATE_FILE = os.path.join(STATE_DIR, "push-alerts.sqlite3")
+SCORING_PLAYS = ((2, "a safety"), (3, "a field goal"), (6, "a touchdown with no conversion"),
+                 (7, "a touchdown and extra point"), (8, "a touchdown and two-point conversion"))
 
 ESPN = ("https://site.api.espn.com/apis/site/v2/sports/football/nfl/scoreboard"
         "?dates={season}&seasontype={stype}&week={week}")
 ESPN_NOW = "https://site.api.espn.com/apis/site/v2/sports/football/nfl/scoreboard"
+BALLDONTLIE_GAMES = "https://api.balldontlie.io/nfl/v1/games"
+BALLDONTLIE_KEY_FILE = os.path.join(STATE_DIR, "balldontlie.key")
 EASTERN = ZoneInfo("America/New_York")
+LATE_GAME_STATUS = re.compile(
+    r"\b(?:q\s*4|(?:quarter|qtr)\s*4|4\s*q(?:tr)?|"
+    r"4th(?:\s+(?:quarter|qtr)|(?=\s*(?:\d{1,2}:|[-,)]|$)))|"
+    r"(?:[1-9]\d*\s*)?ot(?:\s*\d+)?|overtime)\b", re.IGNORECASE,
+)
+PERIOD_NOT_ACTIVE = re.compile(r"\b(?:end|ended|final|halftime|delayed|suspended)\b", re.IGNORECASE)
 
 # ESPN abbreviation -> Pro-Football-Reference boxscore code (used in the href
 # the app shows; PFR keys the URL on the HOME team).
@@ -92,11 +113,13 @@ def parse_scores(html):
 
 # ---------------------------------------------------------------- fetch
 
-def fetch(url):
+def fetch(url, *, api_key=None):
     req = urllib.request.Request(url, headers={
         "User-Agent": "scorigami-update/1.0 (+https://pomace.net)",
         "Accept": "application/json",
     })
+    if api_key:
+        req.add_unredirected_header("Authorization", api_key)
     with urllib.request.urlopen(req, timeout=30) as r:
         return json.load(r)
 
@@ -106,6 +129,167 @@ def current_week():
     season = d.get("season", {})
     return (int(season.get("year")), int(season.get("type", 2)),
             int(d.get("week", {}).get("number", 1)))
+
+
+def load_live_api_key():
+    key = os.environ.get("BALLDONTLIE_API_KEY", "").strip()
+    if not key:
+        try:
+            with open(BALLDONTLIE_KEY_FILE, encoding="utf-8") as fh:
+                key = fh.read().strip()
+        except FileNotFoundError:
+            pass
+    if not key:
+        raise ValueError(f"Set BALLDONTLIE_API_KEY or place the key in {BALLDONTLIE_KEY_FILE}.")
+    if not re.fullmatch(r"[!-~]+", key):
+        raise ValueError("The BALLDONTLIE API key must be a single value without spaces.")
+    return key
+
+
+def fetch_live_games(now, api_key):
+    day = now.astimezone(dt.timezone.utc).date()
+    query = urllib.parse.urlencode([
+        ("dates[]", (day - dt.timedelta(days=1)).isoformat()),
+        ("dates[]", day.isoformat()),
+        ("per_page", 100),
+    ])
+    payload = fetch(f"{BALLDONTLIE_GAMES}?{query}", api_key=api_key)
+    if not isinstance(payload, dict) or not isinstance(payload.get("data"), list):
+        raise ValueError("Unexpected BALLDONTLIE games response.")
+    return payload["data"]
+
+
+def normalize_live_games(records, now):
+    games = []
+    for record in records:
+        if not isinstance(record, dict) or record.get("status_state") not in ("in_progress", "final"):
+            continue
+        final = record["status_state"] == "final"
+        try:
+            if final:
+                kickoff = dt.datetime.fromisoformat(record["date"].replace("Z", "+00:00"))
+                if kickoff < now - dt.timedelta(hours=16):
+                    continue
+            game_id = record["id"]
+            away, home = record["visitor_team"]["name"], record["home_team"]["name"]
+            away_score, home_score = record["visitor_team_score"], record["home_team_score"]
+        except (AttributeError, KeyError, TypeError, ValueError):
+            continue
+        if type(game_id) is not int or not all(isinstance(team, str) and team.strip() for team in (away, home)):
+            continue
+        if not all(type(score) is int and 0 <= score <= 150 for score in (away_score, home_score)):
+            continue
+        status = record.get("status")
+        detail = status.strip() if isinstance(status, str) else ""
+        games.append({
+            "id": str(game_id),
+            "away": away,
+            "home": home,
+            "awayScore": away_score,
+            "homeScore": home_score,
+            "status": "Final" if final else (detail or "In progress"),
+            "final": final,
+            "isLateGame": not final and late_game_status(detail),
+        })
+    games.sort(key=lambda game: game["final"])
+    return games
+
+
+def late_game_status(status):
+    # NFL game records expose a display status, not a structured current period.
+    return LATE_GAME_STATUS.search(status) is not None and PERIOD_NOT_ACTIVE.search(status) is None
+
+
+def live_snapshot():
+    key = load_live_api_key()
+    records = fetch_live_games(dt.datetime.now(dt.timezone.utc), key)
+    now = dt.datetime.now(dt.timezone.utc)
+    return {"updatedAt": now.timestamp(), "games": normalize_live_games(records, now)}
+
+
+class PushAlert(NamedTuple):
+    game_id: str
+    target: tuple[int, int]
+    body: str
+
+
+def can_send_watch_alert(game):
+    return not game["final"] and game.get("isLateGame") is True
+
+
+def push_candidates(games, historical_scores):
+    def scores(away, home):
+        return max(away, home), min(away, home)
+
+    seen = {score for score, entry in historical_scores.items() if entry["count"] > 0}
+    seen.update(scores(game["awayScore"], game["homeScore"]) for game in games if game["final"])
+    for game in games:
+        if not can_send_watch_alert(game):
+            continue
+        away, home = game["awayScore"], game["homeScore"]
+        targets = []
+        for points, play in SCORING_PLAYS:
+            for team, (high, low) in ((game["away"], scores(away + points, home)),
+                                      (game["home"], scores(away, home + points))):
+                if (high, low) not in seen:
+                    targets.append((points, high, low, team, play))
+        if targets:
+            _, high, low, team, play = min(targets)
+            body = f'{game["away"]} {away} at {game["home"]} {home}. {team}: {play} away from {high}-{low}.'
+            yield PushAlert(game["id"], (high, low), body)
+
+
+def send_new_push_alerts(alerts, state_file, send):
+    """Claim each game before sending so overlapping runs or ambiguous failures can't resend it."""
+    with closing(sqlite3.connect(state_file)) as db:
+        db.execute("CREATE TABLE IF NOT EXISTS push_claims (game_id TEXT PRIMARY KEY)")
+        for alert in alerts:
+            with db:
+                claim = db.execute("INSERT OR IGNORE INTO push_claims (game_id) VALUES (?)", (alert.game_id,))
+            if claim.rowcount:
+                send(alert)
+
+
+def build_push_message(messaging, title, body, game_id=None, target=None):
+    collapse_id = f"scorigami-{game_id}" if game_id is not None else None
+    apns_headers = {"apns-expiration": str(int(dt.datetime.now(dt.timezone.utc).timestamp()) + 120)}
+    if collapse_id:
+        apns_headers["apns-collapse-id"] = collapse_id
+    return messaging.Message(
+        topic=PUSH_TOPIC,
+        data={"target_high": str(target[0]), "target_low": str(target[1])} if target is not None else None,
+        notification=messaging.Notification(title=title, body=body),
+        android=messaging.AndroidConfig(
+            ttl=dt.timedelta(minutes=2),
+            notification=messaging.AndroidNotification(
+                channel_id="scorigami_watch", tag=collapse_id, default_sound=True,
+            ),
+        ),
+        apns=messaging.APNSConfig(
+            headers=apns_headers, payload=messaging.APNSPayload(aps=messaging.Aps(sound="default")),
+        ),
+    )
+
+
+def publish_push_alerts(games, scores_file, project_id):
+    if not any(can_send_watch_alert(game) for game in games):
+        return
+    historical = parse_scores(load_html(scores_file))
+    if not any(entry["count"] > 0 for entry in historical.values()):
+        raise ValueError("No historical scores available for push matching.")
+    alerts = list(push_candidates(games, historical))
+    if not alerts:
+        return
+
+    import firebase_admin
+    from firebase_admin import messaging
+
+    app = firebase_admin.initialize_app(options={"projectId": project_id, "httpTimeout": 15})
+
+    def send(alert):
+        messaging.send(build_push_message(messaging, "Scorigami watch", alert.body, alert.game_id, alert.target), app=app)
+
+    send_new_push_alerts(alerts, PUSH_STATE_FILE, send)
 
 
 def finished_games(season, stype, week):
@@ -264,6 +448,10 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--file", default=SCORES_HTML)
+    ap.add_argument("--live-output", metavar="PATH",
+                    help="write live JSON only; never modify historical scores or state")
+    ap.add_argument("--push-project", metavar="PROJECT_ID",
+                    help="optionally send push alerts through this Firebase project after publishing live JSON")
     ap.add_argument("--season", type=int)
     ap.add_argument("--seasontype", type=int, choices=(1, 2, 3))
     ap.add_argument("--week", type=int)
@@ -273,6 +461,27 @@ def main():
                     help="record current finals as already counted; changes no counts")
     ap.add_argument("--dry-run", action="store_true")
     args = ap.parse_args()
+    if args.push_project and not args.live_output:
+        ap.error("--push-project requires --live-output")
+
+    if args.live_output:
+        try:
+            live = live_snapshot()
+            snapshot = json.dumps(live, separators=(",", ":")) + "\n"
+        except urllib.error.HTTPError as e:
+            sys.exit(f"Live update failed: BALLDONTLIE returned HTTP {e.code}.")
+        except (OSError, ValueError) as e:
+            sys.exit(f"Live update failed: {e}")
+        if args.dry_run:
+            print(snapshot, end="")
+        else:
+            write_atomic(args.live_output, snapshot)
+            if args.push_project:
+                try:
+                    publish_push_alerts(live["games"], args.file, args.push_project)
+                except Exception as e:
+                    sys.exit(f"Live JSON published, but push failed ({type(e).__name__}). Check the Firebase setup.")
+        return
 
     if args.season and args.week:
         season, stype, week = args.season, args.seasontype or 2, args.week

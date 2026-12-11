@@ -4,10 +4,33 @@
 <dict>
 	<key>SchemeUserState</key>
 	<dict>
+		<key>Promises (Playground).xcscheme</key>
+		<dict>
+			<key>orderHint</key>
+			<integer>1</integer>
+		</dict>
 		<key>Scorigami.xcscheme_^#shared#^_</key>
 		<dict>
 			<key>orderHint</key>
 			<integer>0</integer>
+		</dict>
+	</dict>
+	<key>SuppressBuildableAutocreation</key>
+	<dict>
+		<key>DA80A7752900A33100982476</key>
+		<dict>
+			<key>primary</key>
+			<true/>
+		</dict>
+		<key>DA80A7852900A33400982476</key>
+		<dict>
+			<key>primary</key>
+			<true/>
+		</dict>
+		<key>DA80A78F2900A33400982476</key>
+		<dict>
+			<key>primary</key>
+			<true/>
 		</dict>
 	</dict>
 </dict>

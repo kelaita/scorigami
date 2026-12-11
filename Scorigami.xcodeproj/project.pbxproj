@@ -7,6 +7,10 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		4AD700000000000000000001 /* LiveScoreboard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4AD700000000000000000002 /* LiveScoreboard.swift */; };
+		4AD700000000000000000003 /* LiveGamesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4AD700000000000000000004 /* LiveGamesView.swift */; };
+		4AD700000000000000000005 /* FirebaseMessaging in Frameworks */ = {isa = PBXBuildFile; productRef = 4AD700000000000000000006 /* FirebaseMessaging */; };
+		4AD700000000000000000008 /* GoogleService-Info.plist in Resources */ = {isa = PBXBuildFile; fileRef = 4AD700000000000000000009 /* GoogleService-Info.plist */; };
 		DA0FB3B1290EE09E00014FCE /* AboutView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA0FB3B0290EE09E00014FCE /* AboutView.swift */; };
 		DA80A77A2900A33100982476 /* ScorigamiApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA80A7792900A33100982476 /* ScorigamiApp.swift */; };
 		DA80A77C2900A33100982476 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA80A77B2900A33100982476 /* ContentView.swift */; };
@@ -44,6 +48,10 @@
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
+		4AD700000000000000000002 /* LiveScoreboard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveScoreboard.swift; sourceTree = "<group>"; };
+		4AD700000000000000000004 /* LiveGamesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveGamesView.swift; sourceTree = "<group>"; };
+		4AD700000000000000000009 /* GoogleService-Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = "GoogleService-Info.plist"; sourceTree = "<group>"; };
+		4AD70000000000000000000A /* Scorigami.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Scorigami.entitlements; sourceTree = "<group>"; };
 		DA0FB3B0290EE09E00014FCE /* AboutView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AboutView.swift; sourceTree = "<group>"; };
 		DA80A7762900A33100982476 /* Scorigami.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Scorigami.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		DA80A7792900A33100982476 /* ScorigamiApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScorigamiApp.swift; sourceTree = "<group>"; };
@@ -72,6 +80,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				DA80A7A52900A39F00982476 /* SwiftSoup in Frameworks */,
+				4AD700000000000000000005 /* FirebaseMessaging in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -116,6 +125,8 @@
 			isa = PBXGroup;
 			children = (
 				DAA81193291486E100F60D0D /* Info.plist */,
+				4AD700000000000000000009 /* GoogleService-Info.plist */,
+				4AD70000000000000000000A /* Scorigami.entitlements */,
 				DAC9AA572923EEE0003C5678 /* Models */,
 				DAC9AA552923EEAF003C5678 /* Views */,
 				DAC9AA562923EEC3003C5678 /* ViewModels */,
@@ -169,6 +180,7 @@
 				DA0FB3B0290EE09E00014FCE /* AboutView.swift */,
 				DA80A77B2900A33100982476 /* ContentView.swift */,
 				DAC9AA5C2923F191003C5678 /* OverallView.swift */,
+				4AD700000000000000000004 /* LiveGamesView.swift */,
 				DAC9AA5A2923F09C003C5678 /* NetworkFailureExitView.swift */,
 			);
 			path = Views;
@@ -186,6 +198,7 @@
 			isa = PBXGroup;
 			children = (
 				DA80A7A62900A73D00982476 /* Scorigami.swift */,
+				4AD700000000000000000002 /* LiveScoreboard.swift */,
 			);
 			path = Models;
 			sourceTree = "<group>";
@@ -208,6 +221,7 @@
 			name = Scorigami;
 			packageProductDependencies = (
 				DA80A7A42900A39F00982476 /* SwiftSoup */,
+				4AD700000000000000000006 /* FirebaseMessaging */,
 			);
 			productName = Scorigami;
 			productReference = DA80A7762900A33100982476 /* Scorigami.app */;
@@ -283,6 +297,7 @@
 			mainGroup = DA80A76D2900A33100982476;
 			packageReferences = (
 				DA80A7A32900A39F00982476 /* XCRemoteSwiftPackageReference "SwiftSoup" */,
+				4AD700000000000000000007 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */,
 			);
 			productRefGroup = DA80A7772900A33100982476 /* Products */;
 			projectDirPath = "";
@@ -302,6 +317,7 @@
 			files = (
 				DA80A7812900A33300982476 /* Preview Assets.xcassets in Resources */,
 				DA80A77E2900A33300982476 /* Assets.xcassets in Resources */,
+				4AD700000000000000000008 /* GoogleService-Info.plist in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -336,6 +352,8 @@
 				DA0FB3B1290EE09E00014FCE /* AboutView.swift in Sources */,
 				DAC9AA5B2923F09C003C5678 /* NetworkFailureExitView.swift in Sources */,
 				DAC9AA5D2923F191003C5678 /* OverallView.swift in Sources */,
+				4AD700000000000000000001 /* LiveScoreboard.swift in Sources */,
+				4AD700000000000000000003 /* LiveGamesView.swift in Sources */,
 				DA80A7A72900A73D00982476 /* Scorigami.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -494,11 +512,13 @@
 		DA80A79B2900A33400982476 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				APS_ENVIRONMENT = development;
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS = YES;
+				CODE_SIGN_ENTITLEMENTS = Scorigami/Scorigami.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 2026112901;
+				CURRENT_PROJECT_VERSION = 2026121103;
 				DEVELOPMENT_ASSET_PATHS = "\"Scorigami/Preview Content\"";
 				DEVELOPMENT_TEAM = BAHC65VR5A;
 				ENABLE_PREVIEWS = YES;
@@ -508,14 +528,14 @@
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.sports";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
-				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
-				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown";
 				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 2.7;
+				MARKETING_VERSION = 3.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.pomace.Scorigami;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
@@ -530,11 +550,13 @@
 		DA80A79C2900A33400982476 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				APS_ENVIRONMENT = production;
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS = YES;
+				CODE_SIGN_ENTITLEMENTS = Scorigami/Scorigami.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 2026112901;
+				CURRENT_PROJECT_VERSION = 2026121103;
 				DEVELOPMENT_ASSET_PATHS = "\"Scorigami/Preview Content\"";
 				DEVELOPMENT_TEAM = BAHC65VR5A;
 				ENABLE_PREVIEWS = YES;
@@ -544,14 +566,14 @@
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.sports";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
-				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
-				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown";
 				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 2.7;
+				MARKETING_VERSION = 3.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.pomace.Scorigami;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
@@ -673,6 +695,14 @@
 /* End XCConfigurationList section */
 
 /* Begin XCRemoteSwiftPackageReference section */
+		4AD700000000000000000007 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/firebase/firebase-ios-sdk";
+			requirement = {
+				kind = exactVersion;
+				version = 12.13.0;
+			};
+		};
 		DA80A7A32900A39F00982476 /* XCRemoteSwiftPackageReference "SwiftSoup" */ = {
 			isa = XCRemoteSwiftPackageReference;
 			repositoryURL = "https://github.com/scinfu/SwiftSoup";
@@ -684,6 +714,11 @@
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
+		4AD700000000000000000006 /* FirebaseMessaging */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 4AD700000000000000000007 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */;
+			productName = FirebaseMessaging;
+		};
 		DA80A7A42900A39F00982476 /* SwiftSoup */ = {
 			isa = XCSwiftPackageProductDependency;
 			package = DA80A7A32900A39F00982476 /* XCRemoteSwiftPackageReference "SwiftSoup" */;

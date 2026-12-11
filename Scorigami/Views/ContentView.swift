@@ -13,21 +13,38 @@ private let bottomControlFontWeight: Font.Weight = .semibold
 private let bottomControlFont: Font = .system(size: bottomControlFontSize,
                                               weight: bottomControlFontWeight)
 private let bottomControlIconSize: CGFloat = 18
-private let rightControlWidth: CGFloat = 94
 private let rightControlTrailing: CGFloat = 14
 private let rightIconBox: CGFloat = 18
 private let legendCaptionFont: Font = .system(size: 12, weight: .regular)
-private let legendBarWidth: CGFloat = 168
 private let legendLeadingPadding: CGFloat = 20
 private let legendMinLabelWidth: CGFloat = 46
 private let legendItemSpacing: CGFloat = 2
+private let legendBarLeading = legendLeadingPadding + legendMinLabelWidth + legendItemSpacing
+private let mapToolbarHeight: CGFloat = 44
 
 struct ContentView: View {
   
   @Environment(\.scenePhase) private var scenePhase
+  @EnvironmentObject private var push: PushNotifications
   @StateObject var viewModel: ScorigamiViewModel  = ScorigamiViewModel()
+  @StateObject private var live = LiveScoreboard()
+  @State private var liveSelection: LiveSelection?
+  @State private var showingAbout = false
+  @State private var alertFocus: LiveScoreFocus?
+  @AppStorage("liveAlertsEnabled") private var alertsEnabled = false
+  @AppStorage("alertedLiveScores") private var alertedLiveScores = ""
+  @State private var alertedDemoGameIDs: Set<String> = []
+  @State private var visibleLiveAlertID: String?
+  @State private var isHeatmapVisible = false
   
   var body: some View {
+    let marks = live.marks(isUnseen: viewModel.isUnseenLiveScore)
+    let watchAlerts = alertsEnabled && isHeatmapVisible && liveSelection == nil && scenePhase == .active
+      ? LiveWatchAlert.candidates(in: marks, isDemo: live.isDemo) : []
+    let recentGameIDs = alertedLiveScores.split(separator: ",").map(String.init)
+    let seen = live.isDemo ? alertedDemoGameIDs : Set(recentGameIDs)
+    let candidate = watchAlerts.first { $0.id == visibleLiveAlertID }
+      ?? watchAlerts.first { !seen.contains($0.id) }
     if !viewModel.isNetworkAvailable() {
       // if no network, put up a screen with exit as the only option;
       // no else needed since we're exiting here
@@ -37,25 +54,127 @@ struct ContentView: View {
     ZStack {
       Color.black.ignoresSafeArea()
       VStack(spacing: 0) {
-        NavOptions().environmentObject(viewModel)
-        OverallView()
+        NavOptions(isDemo: live.isDemo, liveCount: live.activeCount) {
+          liveSelection = .all
+        }
+        OverallView(liveMarks: marks, alertFocus: isHeatmapVisible ? alertFocus : nil, onFocusHandled: { focus in
+          if alertFocus == focus { alertFocus = nil }
+        }) { score in
+          liveSelection = .cell(score)
+        }
           .transition(.scale)
           .environmentObject(viewModel)
+          .overlay(alignment: .bottom) {
+            if let alert = candidate, alert.id == visibleLiveAlertID {
+              LiveWatchBanner(alert: alert, onOpen: {
+                focusOnAlert(LiveScoreFocus(score: alert.score))
+              }, onDismiss: { visibleLiveAlertID = nil })
+              .padding(.horizontal, 12)
+              .padding(.bottom, 8)
+            }
+          }
         Spacer()
-        UIOptions().environmentObject(viewModel)
+        UIOptions {
+          showingAbout = true
+        }
+        .environmentObject(viewModel)
       }
+    }
+    .task(id: [scenePhase == .active, live.isDemo]) {
+      if scenePhase == .active { await live.run() }
+    }
+    .task(id: candidate?.id) {
+      guard !Task.isCancelled else { return }
+      guard let candidate, !seen.contains(candidate.id) else {
+        visibleLiveAlertID = nil
+        return
+      }
+      visibleLiveAlertID = candidate.id
+      if candidate.isDemo {
+        alertedDemoGameIDs.insert(candidate.id)
+      } else {
+        alertedLiveScores = (recentGameIDs + [candidate.id]).suffix(512).joined(separator: ",")
+      }
+      UIAccessibility.post(notification: .announcement, argument: "\(candidate.title). \(candidate.detail)")
+      try? await Task.sleep(nanoseconds: 10_000_000_000)
+      if !Task.isCancelled { visibleLiveAlertID = nil }
+    }
+    .onAppear {
+      isHeatmapVisible = true
+      handlePushFocus()
+    }
+    .onDisappear { isHeatmapVisible = false }
+    .onChange(of: push.scoreToOpen) { _ in handlePushFocus() }
+    .onChange(of: live.demoRunID) { _ in
+      alertedDemoGameIDs.removeAll()
+    }
+    .sheet(item: $liveSelection) { selection in
+      LiveGamesView(scoreboard: live, selection: selection, isUnseen: viewModel.isUnseenLiveScore, alertsEnabled: $alertsEnabled)
+        .scorigamiSheetBackground()
+        .presentationDetents(selection.id == "live" ? [.large] : [.medium, .large])
     }
     .onChange(of: scenePhase) { phase in
       if phase == .active {
         viewModel.handleAppDidBecomeActive()
       }
     }
+    .navigationDestination(isPresented: $showingAbout) { AboutView() }
     .navigationBarTitleDisplayMode(.inline)
+  }
+
+  private func handlePushFocus() {
+    guard let focus = push.scoreToOpen else { return }
+    focusOnAlert(focus)
+    push.consumeScoreToOpen()
+  }
+
+  private func focusOnAlert(_ focus: LiveScoreFocus) {
+    showingAbout = false
+    liveSelection = nil
+    visibleLiveAlertID = nil
+    alertFocus = focus
+  }
+}
+
+private struct LiveWatchBanner: View {
+  let alert: LiveWatchAlert
+  let onOpen: () -> Void
+  let onDismiss: () -> Void
+
+  var body: some View {
+    HStack(spacing: 0) {
+      Button(action: onOpen) {
+        HStack(spacing: 10) {
+          Image(systemName: "bell.badge.fill").foregroundStyle(.yellow).accessibilityHidden(true)
+          VStack(alignment: .leading, spacing: 3) {
+            Text(alert.title).font(.subheadline.bold()).foregroundStyle(.yellow)
+            Text(alert.detail).font(.footnote).foregroundStyle(.white)
+          }
+          .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(12)
+        .contentShape(Rectangle())
+      }
+      .accessibilityHint("Zooms in on the target score")
+      Button(action: onDismiss) {
+        Image(systemName: "xmark").foregroundStyle(.white)
+          .frame(width: 44, height: 44)
+          .contentShape(Rectangle())
+      }
+      .accessibilityLabel("Dismiss Scorigami alert")
+    }
+    .buttonStyle(.plain)
+    .background(scorigamiSheetCharcoal, in: RoundedRectangle(cornerRadius: 12))
+    .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(.yellow.opacity(0.65), lineWidth: 1)
+      .allowsHitTesting(false))
   }
 }
 
 struct NavOptions: View {
-  @EnvironmentObject var viewModel: ScorigamiViewModel
+  let isDemo: Bool
+  let liveCount: Int
+  let onLive: () -> Void
+
   var body: some View {
     HStack(spacing: 8) {
       Image("scorigami_title")
@@ -63,92 +182,163 @@ struct NavOptions: View {
         .scaledToFit()
         .frame(height: 42)
       Spacer(minLength: 0)
-      NavigationLink(destination: AboutView()) {
-        Image(systemName: "info.circle.fill")
-          .font(.system(size: 30, weight: .regular))
-          .foregroundColor(.blue)
-      }
-      .buttonStyle(.plain)
-      .simultaneousGesture(TapGesture().onEnded {
-        triggerLightHaptic()
-      })
+      LiveScoreboardButton(isDemo: isDemo, liveCount: liveCount, onTap: onLive)
     }
     .padding(.horizontal, 12)
     .padding(.top, 4)
-    .padding(.bottom, 6)
+    .padding(.bottom, 4)
     .background(.black)
   }
 }
 
+private struct LiveScoreboardButton: View {
+  let isDemo: Bool
+  let liveCount: Int
+  let onTap: () -> Void
+
+  var body: some View {
+    let fill = isDemo ? Color(red: 0.08, green: 0.29, blue: 0.33) : Color(red: 0.72, green: 0.08, blue: 0.18)
+    Button(action: onTap) {
+      HStack(spacing: 5) {
+        Circle()
+          .fill(.white.opacity(liveCount > 0 ? 1 : 0.65))
+          .frame(width: 6, height: 6)
+        Text(isDemo ? "SIM" : "LIVE")
+          .font(.system(size: 13, weight: .heavy))
+        if liveCount > 0 {
+          Text(liveCount.formatted())
+            .font(.system(size: 11, weight: .bold, design: .monospaced))
+            .foregroundStyle(fill)
+            .frame(minWidth: 18, minHeight: 18)
+            .padding(.horizontal, 2)
+            .background(.white, in: Capsule())
+        }
+      }
+      .foregroundStyle(.white)
+      .padding(.horizontal, 8)
+      .frame(height: 32)
+      .background(fill, in: Capsule())
+      .frame(height: 44)
+      .contentShape(Rectangle())
+      .fixedSize(horizontal: true, vertical: false)
+    }
+    .buttonStyle(.plain)
+    .accessibilityLabel("Live games")
+    .accessibilityValue(isDemo ? "Simulation, \(liveCount) in progress" : "\(liveCount) games in progress")
+    .accessibilityHint("Opens the NFL scoreboard")
+  }
+}
+
 struct UIOptions: View {
-  @EnvironmentObject var viewModel: ScorigamiViewModel
-  
-  @State var refreshView = 0
-  
-  // place all the UI options at the bottom
-  //
+  let onAbout: () -> Void
+
   var body: some View {
     VStack(spacing: 4) {
       Spacer().frame(height: 8)
       Text("Zoom in, then tap for score info")
         .bold()
         .foregroundColor(.white)
-      Spacer().frame(height: 40)
-      HStack {
-        VStack {
-          HStack {
-            Spacer().frame(width: 50, alignment: .leading)
-            Picker("", selection: $refreshView) {
-              Text("Frequency")
-                .font(bottomControlFont)
-                .tag(Int(0))
-              Text("Recency")
-                .font(bottomControlFont)
-                .tag(Int(1))
-            }.pickerStyle(.segmented)
-              .colorScheme(.dark)
-              .frame(minWidth: 0, maxWidth: 200)
-              .frame(height: 30)
-              .onChange(of: refreshView) { tag in
-                triggerLightHaptic()
-                viewModel.setGradientType(type: tag)
-              }
-            Spacer(minLength: 0)
-            Button(action: {
-              triggerLightHaptic()
-              viewModel.requestResetAndRefresh()
-            }) {
-              HStack(spacing: 8) {
-                Text("Reset")
-                  .font(bottomControlFont)
-                  .foregroundColor(.white)
-                  .lineLimit(1)
-                  .fixedSize(horizontal: true, vertical: false)
-                Image(systemName: "scope")
-                  .font(.system(size: bottomControlIconSize, weight: bottomControlFontWeight))
-                  .foregroundColor(.white)
-                  .frame(width: rightIconBox, alignment: .trailing)
-              }
-              .frame(maxWidth: .infinity, alignment: .trailing)
-            }
-            .buttonStyle(.plain)
-            .frame(width: rightControlWidth, alignment: .trailing)
-            .padding(.trailing, rightControlTrailing)
-          }
-        }
-      }
+      // Grow the toolbar's tap targets into the existing gap without taking space from the grid.
+      Spacer().frame(height: 70 - mapToolbarHeight)
+      MapToolbar(onAbout: onAbout)
       Spacer().frame(height: 7)
       VStack(spacing: 2) {
         GradientLegend()
         LegendCaption()
-          .padding(.leading, legendLeadingPadding + legendMinLabelWidth + legendItemSpacing)
+          .padding(.leading, legendBarLeading)
           .padding(.trailing, rightControlTrailing)
       }
       Spacer().frame(height: 7)
-        .environmentObject(viewModel)
     }
     .background(.black)
     .frame(maxWidth: .infinity, alignment: .trailing)
+  }
+}
+
+private struct MapToolbar: View {
+  @EnvironmentObject private var viewModel: ScorigamiViewModel
+  let onAbout: () -> Void
+
+  var body: some View {
+    ViewThatFits(in: .horizontal) {
+      controls(showOptionsTitle: true)
+      controls(showOptionsTitle: false)
+    }
+    .padding(.leading, legendBarLeading)
+    .padding(.trailing, rightControlTrailing)
+    .frame(height: mapToolbarHeight)
+  }
+
+  private func controls(showOptionsTitle: Bool) -> some View {
+    HStack(spacing: 12) {
+      modeMenu
+      Spacer(minLength: 0)
+      MapOptionsMenu(showTitle: showOptionsTitle, onAbout: onAbout)
+      Button {
+        triggerLightHaptic()
+        viewModel.requestResetAndRefresh()
+      } label: {
+        MapToolbarLabel(title: "Reset", icon: "scope")
+      }
+    }
+    .buttonStyle(.plain)
+  }
+
+  private var modeMenu: some View {
+    let currentMode = viewModel.gradientType == .frequency ? "Frequency" : "Recency"
+    let selection = Binding(
+      get: { viewModel.gradientType },
+      set: { mode in
+        guard mode != viewModel.gradientType else { return }
+        triggerLightHaptic()
+        viewModel.gradientType = mode
+      }
+    )
+    return Menu {
+      Picker("Heatmap mode", selection: selection) {
+        Text("Frequency").tag(ScorigamiViewModel.GradientType.frequency)
+        Text("Recency").tag(ScorigamiViewModel.GradientType.recency)
+      }
+    } label: {
+      HStack(spacing: 6) {
+        Text(currentMode).font(bottomControlFont)
+        Image(systemName: "chevron.down")
+          .font(.system(size: 9, weight: .semibold))
+          .accessibilityHidden(true)
+      }
+      .padding(.horizontal, 10)
+      .frame(height: 28)
+      .background(Color(white: 0.14), in: Capsule())
+      .foregroundStyle(.white)
+      .fixedSize()
+      .frame(height: mapToolbarHeight)
+      .contentShape(Rectangle())
+    }
+    .accessibilityLabel("Heatmap mode")
+    .accessibilityValue(currentMode)
+    .environment(\.colorScheme, .dark)
+  }
+}
+
+private struct MapToolbarLabel: View {
+  let title: String
+  let icon: String
+  var showTitle = true
+
+  var body: some View {
+    HStack(spacing: 6) {
+      if showTitle {
+        Text(title).font(bottomControlFont)
+      }
+      Image(systemName: icon)
+        .font(.system(size: bottomControlIconSize, weight: bottomControlFontWeight))
+        .frame(width: rightIconBox, alignment: .trailing)
+        .accessibilityHidden(true)
+    }
+    .foregroundStyle(.white)
+    .fixedSize()
+    .frame(minWidth: 44, minHeight: mapToolbarHeight)
+    .contentShape(Rectangle())
   }
 }
 
@@ -167,9 +357,8 @@ struct GradientLegend: View {
     let minMaxes = viewModel.getMinMaxes()
     GeometryReader { geometry in
       let maxLabelWidth: CGFloat = 40
-      let reservedWidth = legendLeadingPadding + legendMinLabelWidth + maxLabelWidth +
-        rightControlWidth + rightControlTrailing + 4 * legendItemSpacing
-      let barWidth = min(legendBarWidth, max(1, geometry.size.width - reservedWidth))
+      let reservedWidth = legendBarLeading + maxLabelWidth + rightControlTrailing + legendItemSpacing
+      let barWidth = max(1, geometry.size.width - reservedWidth)
 
       HStack(spacing: legendItemSpacing) {
         Text(minMaxes[0])
@@ -184,9 +373,6 @@ struct GradientLegend: View {
           .foregroundColor(.white)
           .frame(width: maxLabelWidth)
           .lineLimit(1)
-        Spacer(minLength: 0)
-        MapOptionsMenu()
-          .frame(width: rightControlWidth, alignment: .trailing)
       }
       .padding(.leading, legendLeadingPadding)
       .padding(.trailing, rightControlTrailing)
@@ -198,24 +384,17 @@ struct GradientLegend: View {
 private struct MapOptionsMenu: View {
   @EnvironmentObject private var viewModel: ScorigamiViewModel
   @State private var showingOptions = false
+  let showTitle: Bool
+  let onAbout: () -> Void
 
   var body: some View {
     Button {
       showingOptions = true
     } label: {
-      HStack(spacing: 8) {
-        Text("Options")
-          .font(bottomControlFont)
-        Image(systemName: "slider.horizontal.3")
-          .font(.system(size: bottomControlIconSize, weight: bottomControlFontWeight))
-          .frame(width: rightIconBox, alignment: .trailing)
-          .accessibilityHidden(true)
-      }
-      .foregroundColor(.white)
-      .frame(maxWidth: .infinity, minHeight: 30, alignment: .trailing)
-      .contentShape(Rectangle())
+      MapToolbarLabel(title: "Options", icon: "slider.horizontal.3", showTitle: showTitle)
     }
     .buttonStyle(.plain)
+    .accessibilityLabel("Options")
     .popover(isPresented: $showingOptions, arrowEdge: .bottom) {
       if #available(iOS 16.4, *) {
         optionsPanel
@@ -223,7 +402,7 @@ private struct MapOptionsMenu: View {
           .presentationBackground(Color(white: 0.12))
       } else {
         optionsPanel
-          .presentationDetents([.medium])
+          .presentationDetents([.medium, .large])
       }
     }
   }
@@ -253,6 +432,24 @@ private struct MapOptionsMenu: View {
         scaleChoice("Linear", logarithmic: false)
         scaleChoice("Logarithmic", logarithmic: true)
       }
+      Divider()
+      Button {
+        triggerLightHaptic()
+        showingOptions = false
+        onAbout()
+      } label: {
+        HStack {
+          Text("About Scorigami")
+          Spacer()
+          Image(systemName: "chevron.right")
+            .font(.footnote.weight(.semibold))
+            .foregroundStyle(.secondary)
+            .accessibilityHidden(true)
+        }
+        .frame(minHeight: 44)
+        .contentShape(Rectangle())
+      }
+      .buttonStyle(.plain)
     }
     .toggleStyle(.switch)
     .frame(width: 246)

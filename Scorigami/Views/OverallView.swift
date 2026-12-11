@@ -7,9 +7,14 @@
 
 import SwiftUI
 import UIKit
+import UIKit.UIGestureRecognizerSubclass
 
 struct OverallView: View {
   @EnvironmentObject var viewModel: ScorigamiViewModel
+  let liveMarks: [LiveScore: LiveMark]
+  let alertFocus: LiveScoreFocus?
+  let onFocusHandled: (LiveScoreFocus) -> Void
+  let onLiveScore: (LiveScore) -> Void
 
   @State private var selectedScore: ScoreDetails?
 
@@ -19,6 +24,7 @@ struct OverallView: View {
   @State private var lastPanOffset: CGSize = .zero
   @GestureState private var isDragging = false
   @State private var isPinching = false
+  @State private var touches = HeatmapTouchSequence<ObjectIdentifier>()
   @State private var pinchAnchorPoint: CGPoint = .zero
   @State private var panAnimationID: UUID?
   @State private var programmaticZoomTask: Task<Void, Never>?
@@ -37,6 +43,7 @@ struct OverallView: View {
       let boardScaledHeight = boardHeight * zoomScale
       let plotWidth = max(0.0, geo.size.width - axisWidth)
       let plotHeight = max(0.0, geo.size.height - topAxisHeight)
+      let pendingFocus = plotWidth > 0 && plotHeight > 0 ? alertFocus : nil
       let effectiveOffset = clampedOffset(offset: panOffset,
                                           scale: zoomScale,
                                           boardWidth: boardWidth,
@@ -75,7 +82,13 @@ struct OverallView: View {
                         plotHeight: plotHeight,
                         panOffset: effectiveOffset,
                         isViewportMoving: isDragging || isPinching || panAnimationID != nil || programmaticZoomTask != nil,
+                        liveMarks: liveMarks,
+                        onLiveScore: { score in
+                          guard !touches.includesMultipleTouches else { return }
+                          onLiveScore(score)
+                        },
                         onSelect: { cell, winningScore, losingScore in
+                          guard !touches.includesMultipleTouches else { return }
                           showScoreDetails(cell: cell,
                                            winningScore: winningScore,
                                            losingScore: losingScore,
@@ -95,6 +108,7 @@ struct OverallView: View {
         .contentShape(Rectangle())
         .overlay(
           PinchZoomCaptureView(
+            touches: touches,
             onBegan: { location in
               isPinching = true
               pinchAnchorPoint = location
@@ -124,10 +138,11 @@ struct OverallView: View {
                                         plotWidth: plotWidth,
                                         plotHeight: plotHeight)
               lastPanOffset = panOffset
-              DispatchQueue.main.asyncAfter(deadline: .now() + 0.06) {
-                isPinching = false
-                pinchAnchorPoint = .zero
-              }
+            },
+            onReleased: {
+              guard isPinching else { return }
+              isPinching = false
+              pinchAnchorPoint = .zero
             }
           )
         )
@@ -157,10 +172,21 @@ struct OverallView: View {
                         plotWidth: plotWidth,
                         plotHeight: plotHeight)
       }
+      .task(id: pendingFocus?.id) {
+        guard let focus = pendingFocus, !Task.isCancelled else { return }
+        if focus.score.high <= highestWinningScore && focus.score.low <= highestLosingScore {
+          selectedScore = nil
+          _ = zoomToCellIfNeeded(winningScore: focus.score.high, losingScore: focus.score.low,
+                                 cellSize: cellSize, boardWidth: boardWidth, boardHeight: boardHeight,
+                                 plotWidth: plotWidth, plotHeight: plotHeight, recenter: true)
+        }
+        onFocusHandled(focus)
+      }
       .background(.black)
     }
     .sheet(item: $selectedScore) { details in
       GameScoreSheet(details: details)
+        .scorigamiSheetBackground()
         .presentationDetents([.height(380), .large])
         .presentationDragIndicator(.visible)
     }
@@ -175,7 +201,7 @@ struct OverallView: View {
         isDragging = true
       }
       .onChanged { value in
-        if isPinching { return }
+        if isPinching || touches.includesMultipleTouches { return }
         let candidate = CGSize(width: lastPanOffset.width + value.translation.width,
                                height: lastPanOffset.height + value.translation.height)
         panOffset = clampedOffset(offset: candidate,
@@ -186,7 +212,7 @@ struct OverallView: View {
                                   plotHeight: plotHeight)
       }
       .onEnded { value in
-        if isPinching {
+        if isPinching || touches.includesMultipleTouches {
           lastPanOffset = panOffset
           return
         }
@@ -239,7 +265,7 @@ struct OverallView: View {
                           cellSize: CGFloat) -> some Gesture {
     SpatialTapGesture(coordinateSpace: .local)
       .onEnded { value in
-        if zoomScale < 2.35 {
+        if !touches.includesMultipleTouches && zoomScale < 2.35 {
           zoomToTappedCell(at: value.location,
                            boardWidth: boardWidth,
                            boardHeight: boardHeight,
@@ -342,7 +368,7 @@ struct OverallView: View {
       return
     }
     let cell = row[winningScore]
-    if cell.label != "" {
+    if cell.label != "" && liveMarks[LiveScore(winningScore, losingScore)] == nil {
       let haptic = UIImpactFeedbackGenerator(style: .light)
       haptic.prepare()
       haptic.impactOccurred()
@@ -362,9 +388,10 @@ struct OverallView: View {
                                   boardWidth: CGFloat,
                                   boardHeight: CGFloat,
                                   plotWidth: CGFloat,
-                                  plotHeight: CGFloat) -> Bool {
+                                  plotHeight: CGFloat,
+                                  recenter: Bool = false) -> Bool {
     let targetScale = clampedScale(9.0)
-    if zoomScale >= targetScale - 0.01 {
+    if !recenter && zoomScale >= targetScale - 0.01 {
       return false
     }
 
@@ -450,6 +477,29 @@ struct ScoreDetails: Identifiable {
   }
 }
 
+let scorigamiSheetCharcoal = Color(white: 0.12)
+
+extension View {
+  func scorigamiSheetBackground() -> some View {
+    modifier(ScorigamiSheetBackground())
+  }
+}
+
+private struct ScorigamiSheetBackground: ViewModifier {
+  @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+
+  func body(content: Content) -> some View {
+    Group {
+      if #available(iOS 16.4, *) {
+        content.presentationBackground(scorigamiSheetCharcoal.opacity(reduceTransparency ? 1 : 0.96))
+      } else {
+        content.background(scorigamiSheetCharcoal.ignoresSafeArea())
+      }
+    }
+    .preferredColorScheme(.dark)
+  }
+}
+
 struct GameScoreSheet: View {
   let details: ScoreDetails
   @EnvironmentObject var viewModel: ScorigamiViewModel
@@ -467,7 +517,7 @@ struct GameScoreSheet: View {
         }
         Text("Most recent game:")
           .font(.system(size: 14))
-          .foregroundColor(.secondary)
+          .foregroundStyle(.white.opacity(0.72))
         Text(details.lastGame)
           .font(.system(size: 16))
           .lineLimit(2)
@@ -568,6 +618,8 @@ struct LeftAxisLabels: View {
 
 struct OverviewBoard: View {
   @EnvironmentObject var viewModel: ScorigamiViewModel
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  @Environment(\.scenePhase) private var scenePhase
 
   let cellSize: CGFloat
   let zoomScale: CGFloat
@@ -575,6 +627,8 @@ struct OverviewBoard: View {
   let plotHeight: CGFloat
   let panOffset: CGSize
   let isViewportMoving: Bool
+  let liveMarks: [LiveScore: LiveMark]
+  let onLiveScore: (LiveScore) -> Void
   let onSelect: (ScorigamiViewModel.Cell, Int, Int) -> Void
 
   private enum AutoMapUpdate: Equatable {
@@ -596,6 +650,10 @@ struct OverviewBoard: View {
     let endCol = min(maxWinning, Int(ceil((plotWidth - panOffset.width) / max(scaledCell, 0.001))))
     let startRow = max(0, Int(floor(-panOffset.height / max(scaledCell, 0.001))))
     let endRow = min(maxLosing, Int(ceil((plotHeight - panOffset.height) / max(scaledCell, 0.001))))
+    let visibleMarks = liveMarks.filter { score, _ in
+      score.high >= startCol && score.high <= endCol && score.low >= startRow && score.low <= endRow
+    }
+    let currentMarks = visibleMarks.filter { !$0.value.games.isEmpty }
     let autoMapUpdate: AutoMapUpdate = isViewportMoving ? .deferred : .ready(
       viewModel.isAutoMapEnabled
         ? visibleValueRange(scaledCell: scaledCell, inset: cellInset, maxWinning: maxWinning, maxLosing: maxLosing)
@@ -620,6 +678,9 @@ struct OverviewBoard: View {
               context.fill(Path(rect), with: .color(color))
             }
           }
+        }
+        for (score, mark) in visibleMarks {
+          drawLiveMark(context, score: score, mark: mark, side: scaledCell, inset: cellInset)
         }
       }
       if showLabels && endCol >= startCol && endRow >= startRow {
@@ -672,11 +733,92 @@ struct OverviewBoard: View {
           }
         }
       }
+      ForEach(Array(visibleMarks.keys), id: \.self) { score in
+        Button {
+          onLiveScore(score)
+        } label: {
+          Color.clear
+            .frame(width: scaledCell, height: scaledCell)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Live score \(score.label)")
+        .position(x: (CGFloat(score.high) + 0.5) * scaledCell, y: (CGFloat(score.low) + 0.5) * scaledCell)
+      }
     }
     .drawingGroup(opaque: true)
     .background(.black)
+    .overlay(alignment: .topLeading) {
+      if !currentMarks.isEmpty {
+        TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: reduceMotion || scenePhase != .active)) { timeline in
+          let phase = timeline.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 2.4) / 2.4
+          let glow = reduceMotion ? 0.5 : (1 - cos(phase * 2 * .pi)) / 2
+          let width = liveMarkWidth(side: scaledCell)
+          ZStack(alignment: .topLeading) {
+            ForEach(Array(currentMarks.keys), id: \.self) { score in
+              if let mark = currentMarks[score] {
+                Canvas { context, size in
+                  var context = context
+                  let cell = CGRect(origin: .zero, size: size)
+                  if mark.games.count > 1 {
+                    var mask = Path(cell)
+                    mask.addEllipse(in: liveBadgeRect(in: cell))
+                    context.clip(to: mask, style: FillStyle(eoFill: true))
+                  }
+                  let margin = cellInset + width / 2
+                  let outline = cell.insetBy(dx: margin, dy: margin)
+                  if mark.targets.isEmpty {
+                    let depth = width * 0.8
+                    context.stroke(Path(outline.insetBy(dx: depth, dy: depth)),
+                                   with: .color(.cyan.opacity(0.15 + 0.55 * glow)), lineWidth: depth * 2)
+                  }
+                  context.stroke(Path(outline), with: .color(.white.opacity(0.65 * glow)), lineWidth: width)
+                }
+                .frame(width: scaledCell, height: scaledCell)
+                .position(x: (CGFloat(score.high) + 0.5) * scaledCell,
+                          y: (CGFloat(score.low) + 0.5) * scaledCell)
+              }
+            }
+          }
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+      }
+    }
     .onAppear { updateAutoMapRange(autoMapUpdate) }
     .onChange(of: autoMapUpdate) { updateAutoMapRange($0) }
+  }
+
+  private func drawLiveMark(_ context: GraphicsContext, score: LiveScore, mark: LiveMark,
+                            side: CGFloat, inset: CGFloat) {
+    let width = liveMarkWidth(side: side)
+    let cell = CGRect(x: CGFloat(score.high) * side, y: CGFloat(score.low) * side, width: side, height: side)
+    if !mark.games.isEmpty {
+      let outline = Path(cell.insetBy(dx: inset + width / 2, dy: inset + width / 2))
+      context.stroke(outline, with: .color(.black), lineWidth: width + 1)
+      context.stroke(outline, with: .color(.cyan), lineWidth: width)
+    }
+    if !mark.targets.isEmpty {
+      let margin = inset + width * (mark.games.isEmpty ? 0.5 : 1.7)
+      let outline = Path(cell.insetBy(dx: margin, dy: margin))
+      context.stroke(outline, with: .color(Color(red: 1, green: 0.78, blue: 0.3)),
+                     style: StrokeStyle(lineWidth: width, dash: [width * 1.7, width * 1.4]))
+    }
+    if mark.games.count > 1 {
+      let badge = liveBadgeRect(in: cell)
+      context.fill(Path(ellipseIn: badge), with: .color(.cyan))
+      context.draw(Text("\(mark.games.count)").font(.system(size: badge.width * 0.75, weight: .bold))
+        .foregroundColor(.black), at: CGPoint(x: badge.midX, y: badge.midY))
+    }
+  }
+
+  private func liveMarkWidth(side: CGFloat) -> CGFloat {
+    max(0.8, min(2.5, side * 0.13))
+  }
+
+  private func liveBadgeRect(in cell: CGRect) -> CGRect {
+    let side = min(15, cell.width * 0.82)
+    return CGRect(x: cell.maxX - side, y: cell.minY, width: side, height: side)
   }
 
   private func visibleValueRange(scaledCell: CGFloat, inset: CGFloat,
@@ -744,13 +886,79 @@ struct OverviewBoard: View {
   }
 }
 
+final class HeatmapTouchSequence<TouchID: Hashable> {
+  private var active: Set<TouchID> = []
+  private(set) var includesMultipleTouches = false
+  var hasTouches: Bool { !active.isEmpty }
+
+  func began(_ ids: Set<TouchID>) {
+    if active.isEmpty { includesMultipleTouches = false }
+    active.formUnion(ids)
+    includesMultipleTouches = includesMultipleTouches || active.count > 1
+  }
+
+  @discardableResult
+  func ended(_ ids: Set<TouchID>) -> Bool {
+    let wasActive = hasTouches
+    active.subtract(ids)
+    // Keep the decision until a fresh touch begins: the last lift can still deliver a tap callback.
+    return wasActive && !hasTouches
+  }
+
+  func cancel() -> Bool {
+    ended(active)
+  }
+}
+
+private final class HeatmapTouchObserver: UIGestureRecognizer {
+  private let touches: HeatmapTouchSequence<ObjectIdentifier>
+  var onReleased: (() -> Void)?
+
+  init(touches: HeatmapTouchSequence<ObjectIdentifier>) {
+    self.touches = touches
+    super.init(target: nil, action: nil)
+    cancelsTouchesInView = false
+    delaysTouchesBegan = false
+    delaysTouchesEnded = false
+  }
+
+  override func canPrevent(_ preventedGestureRecognizer: UIGestureRecognizer) -> Bool { false }
+  override func canBePrevented(by preventingGestureRecognizer: UIGestureRecognizer) -> Bool { false }
+
+  override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+    self.touches.began(Set(touches.map(ObjectIdentifier.init)))
+  }
+
+  override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) {
+    finish(touches)
+  }
+
+  override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) {
+    finish(touches)
+  }
+
+  override func reset() {
+    super.reset()
+    if touches.cancel() { onReleased?() }
+  }
+
+  private func finish(_ endedTouches: Set<UITouch>) {
+    if touches.ended(Set(endedTouches.map(ObjectIdentifier.init))) {
+      state = .failed
+      onReleased?()
+    }
+  }
+}
+
 private struct PinchZoomCaptureView: UIViewRepresentable {
+  let touches: HeatmapTouchSequence<ObjectIdentifier>
   var onBegan: (CGPoint) -> Void
   var onChanged: (CGFloat, CGPoint) -> Void
   var onEnded: () -> Void
+  var onReleased: () -> Void
 
   func makeCoordinator() -> Coordinator {
-    Coordinator(onBegan: onBegan, onChanged: onChanged, onEnded: onEnded)
+    Coordinator(configuration: self)
   }
 
   func makeUIView(context: Context) -> UIView {
@@ -761,27 +969,28 @@ private struct PinchZoomCaptureView: UIViewRepresentable {
   }
 
   func updateUIView(_ uiView: UIView, context: Context) {
-    DispatchQueue.main.async {
-      guard let host = uiView.superview else { return }
-      context.coordinator.installIfNeeded(on: host)
+    let coordinator = context.coordinator
+    coordinator.configuration = self
+    DispatchQueue.main.async { [weak uiView, weak coordinator] in
+      guard let host = uiView?.superview else { return }
+      coordinator?.installIfNeeded(on: host)
     }
   }
 
+  static func dismantleUIView(_ uiView: UIView, coordinator: Coordinator) {
+    coordinator.uninstall()
+  }
+
   final class Coordinator: NSObject, UIGestureRecognizerDelegate {
-    private let onBegan: (CGPoint) -> Void
-    private let onChanged: (CGFloat, CGPoint) -> Void
-    private let onEnded: () -> Void
+    var configuration: PinchZoomCaptureView
     private var pinchRecognizer: UIPinchGestureRecognizer?
+    private var touchObserver: HeatmapTouchObserver?
     private weak var installedGestureView: UIView?
     private weak var targetHostView: UIView?
     private var pinchActive = false
 
-    init(onBegan: @escaping (CGPoint) -> Void,
-         onChanged: @escaping (CGFloat, CGPoint) -> Void,
-         onEnded: @escaping () -> Void) {
-      self.onBegan = onBegan
-      self.onChanged = onChanged
-      self.onEnded = onEnded
+    init(configuration: PinchZoomCaptureView) {
+      self.configuration = configuration
     }
 
     func installIfNeeded(on view: UIView) {
@@ -789,17 +998,37 @@ private struct PinchZoomCaptureView: UIViewRepresentable {
       if installedGestureView === gestureView, targetHostView === view, pinchRecognizer != nil {
         return
       }
-      if let oldView = installedGestureView, let recognizer = pinchRecognizer {
-        oldView.removeGestureRecognizer(recognizer)
+      uninstall()
+      let observer = HeatmapTouchObserver(touches: configuration.touches)
+      observer.onReleased = { [weak self] in
+        guard let self, !self.pinchActive else { return }
+        self.configuration.onReleased()
       }
+      gestureView.addGestureRecognizer(observer)
       let recognizer = UIPinchGestureRecognizer(target: self,
                                                 action: #selector(handlePinch(_:)))
       recognizer.cancelsTouchesInView = false
       recognizer.delegate = self
       gestureView.addGestureRecognizer(recognizer)
+      touchObserver = observer
       pinchRecognizer = recognizer
       installedGestureView = gestureView
       targetHostView = view
+    }
+
+    func uninstall() {
+      if let observer = touchObserver {
+        observer.onReleased = nil
+        installedGestureView?.removeGestureRecognizer(observer)
+      }
+      if let recognizer = pinchRecognizer {
+        installedGestureView?.removeGestureRecognizer(recognizer)
+      }
+      touchObserver = nil
+      pinchRecognizer = nil
+      installedGestureView = nil
+      targetHostView = nil
+      pinchActive = false
     }
 
     @objc func handlePinch(_ recognizer: UIPinchGestureRecognizer) {
@@ -812,14 +1041,15 @@ private struct PinchZoomCaptureView: UIViewRepresentable {
           return
         }
         pinchActive = true
-        onBegan(location)
+        configuration.onBegan(location)
       case .changed:
         guard pinchActive else { return }
-        onChanged(recognizer.scale, location)
+        configuration.onChanged(recognizer.scale, location)
       case .ended, .cancelled, .failed:
         guard pinchActive else { return }
         pinchActive = false
-        onEnded()
+        configuration.onEnded()
+        if !configuration.touches.hasTouches { configuration.onReleased() }
       default:
         break
       }
